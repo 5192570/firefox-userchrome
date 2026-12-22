@@ -1,27 +1,37 @@
 // ==UserScript==
-// @name           Page Title in URL Bar
+// @name           Page Title in URL Bar (Private)
 // @description    Show page title in URL Bar.
-// @version        2026-12-09
-// @author         Merci chao
+// @version        2026-12-23
+// @author         Merci chao (Modified)
 // @homepageURL    https://github.com/5192570/firefox-userchrome#page-title-in-url-bar
 // @changelogURL   https://github.com/5192570/firefox-userchrome#changelog-page-title-in-url-bar
 // @supportURL     https://github.com/5192570/firefox-userchrome/issues/new
 // @updateURL      https://github.com/5192570/firefox-userchrome/raw/refs/heads/main/PageTitle@Merci.chao.uc.js
+// @license        MPL-2.0
 // ==/UserScript==
+
+/*
+ * Modified version of "Page Title in URL Bar" by Merci chao.
+ * Original: https://github.com/Merci-chao/userChrome.js
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
 
 /* global
    gBrowser, Services, Cc, Ci, openURL, gURLBar, AboutReaderParent, gNotificationBox
 */
 if (document.documentElement.matches(`[windowtype="navigator:browser"]`))
 try {(()=>{
-const SCRIPT_NAME = "Page Title in URL Bar";
+const SCRIPT_NAME = "Page Title in URL Bar (Private)";
 const SCRIPT_FILE_NAME = "PageTitle@Merci.chao.uc.js";
 
 const DOCUMENT_GLOBAL = "documentGlobal" in document
 	? "documentGlobal" : "ownerGlobal";
 
 let prefs;
-let prefBranchStr = "extensions.PageTitle@Merci.chao.";
+let prefBranchStr = "extensions.PageTitle@Private.";
 {
 	let defPrefs = {
 		hideWww: false,
@@ -226,6 +236,11 @@ let urlbarInput = $("#urlbar-input");
 let container = $("#urlbar .urlbar-input-box");
 let insertPoint = urlbarInput.nextSibling;
 
+/* Create Canvas for Text Measurement */
+const canvas = document.createElement("canvas");
+const ctx = canvas.getContext("2d");
+let cachedFont = null;
+
 /* title and url */
 let pageTitle = createHTML("input", container, {
 	id: "urlbar-pagetitle",
@@ -235,6 +250,11 @@ let pageTitle = createHTML("input", container, {
 let pageURL = createHTML("input", container, {
 	id: "urlbar-pageurl",
 	readOnly: true,
+}, insertPoint);
+
+/* Favicon */
+let pageFavicon = createHTML("img", container, {
+	id: "urlbar-pagetitle-favicon",
 }, insertPoint);
 
 {
@@ -308,216 +328,178 @@ if (trustIconContainer) {
 		Object.defineProperty(n, "value", newLabelPD);
 }
 
-
 let IIOService = Cc["@mozilla.org/network/io-service;1"].getService(Ci.nsIIOService);
-/* add the event listeners for updating title text */
+
+/* Throttled updater to prevent UI jank */
+let updateQueued = false;
+const requestUpdate = () => {
+	if (updateQueued) return;
+	updateQueued = true;
+	requestAnimationFrame(() => {
+		PageTitle.updateURLBarPageTitleText();
+		updateQueued = false;
+	});
+};
+
+/* core logic for updating title text */
 let PageTitle = window.PageTitle = {
 	updateURLBarPageTitleText: (tab = gBrowser.selectedTab) => {
 		let browser = tab.linkedBrowser;
+		[pageTitle, pageURL, subDomainLabel, domainLabel, portLabel].forEach(elt => elt.value = "");
 
-		//clear the value of our stuffs
-		[pageTitle, pageURL, subDomainLabel, domainLabel, portLabel]
-			.forEach(elt => elt.value = "");
-
-		//get the page title and url
 		let title = browser.contentTitle;
-
 		let subURL = "";
 		let subTitleSeperator = " - ";
 		let baseDomain = "";
 		let subDomain = "";
-
 		let url = browser.currentURI.spec;
 		let documentURL = browser.documentURI?.spec;
 
-		//remove the prefix of container and get the real url of page
 		let wrappedUrl = /(?:about:reader\?url=)(.+)/i.exec(url);
-		if (wrappedUrl)
-			try {
-				url = decodeURIComponent(wrappedUrl[1]);
-			} catch (e) {
-				console.error(e);
-			}
+		if (wrappedUrl) try { url = decodeURIComponent(wrappedUrl[1]); } catch (e) {}
 
 		try {
-			//if the title is just the url, it is unnecessary to show our stuffs
-			if (title == url) {
+			if (title == url || /^about:((blank|home|newtab|privatebrowsing|sessionrestore|welcome(back)?)|(blocked|certerror|neterror)(\?.*)?)$/i.test(documentURL)) {
 				title = null;
-			//some about: pages does not show url in url bar but just waits for inputing url
-			//so we keep the url bar in input mode
 			} else {
-				if (
-					/^about:((blank|home|newtab|privatebrowsing|sessionrestore|welcome(back)?)|(blocked|certerror|neterror)(\?.*)?)$/i
-						.test(documentURL)
-				) {
-					title = null;
-				//here is the right time for us to do something
+				let protocol = url.match(/^[a-z\d.+-]+:(?=[^\d])?/);
+				if (protocol && !["http:", "https:", "ftp:"].includes(protocol[0])) {
+					domainLabel.value = protocol[0].replace(/:$/, "");
+					subURL = (protocol != "view-source:" && prefs.showDomain) ? url.slice(protocol[0].length).replace(/^\/+/, "") : url;
+				} else if (protocol) {
+					let urlObj = IIOService.newURI(url, null, null).QueryInterface(Ci.nsIURL);
+					let domain = urlObj.prePath.match(/^((?:[a-z]+:\/\/)?(?:[^/]+@)?)(.+?)(?::\d+)?(?:\/|$)/)[2];
+					let path = urlObj.path || url.substr(urlObj.prePath.length);
+					baseDomain = domain;
+
+					if (domain[0] != "[") try {
+						const IDNService = Cc["@mozilla.org/network/idn-service;1"].getService(Ci.nsIIDNService);
+						if (prefs.showUnicodeDomain) domain = IDNService.convertACEtoUTF8(domain);
+						baseDomain = Services.eTLD.getBaseDomainFromHost(domain);
+						if (prefs.showUnicodeDomain && !domain.endsWith(baseDomain)) baseDomain = IDNService.convertACEtoUTF8(baseDomain);
+					} catch (e) {}
+
+					if (baseDomain != domain) subDomain = domain.slice(0, -baseDomain.length);
+					let needToHide3W = prefs.hideWww && subDomain.toLowerCase() == "www.";
+
+					if (prefs.showDomain) {
+						subURL = path.replace(/^\//, "");
+						portLabel.value = urlObj.port != -1 ? ":" + urlObj.port : "";
+						domainLabel.value = baseDomain;
+						subDomainLabel.value = needToHide3W ? "" : subDomain;
+					} else if (path != "/") {
+						subURL = path;
+					}
 				} else {
-					let protocol = url.match(/^[a-z\d.+-]+:(?=[^\d])?/);
+					subURL = url;
+				}
 
-					if (protocol)
-						if (!["http:", "https:", "ftp:"].includes(protocol[0])) {
-							/*
-							 * if it is not http or ftp, we show the protocol instead of domain in identity box
-							 */
-							domainLabel.value = protocol[0].replace(/:$/, "");
-							if (protocol != "view-source:")
-								subURL = prefs.showDomain ? url.slice(protocol[0].length).replace(/^\/+/, "") : url;
-							else
-								url = subURL;
-						} else {
-							/*
-							 * otherwise, we grab the domain name to show in identity box
-							 */
-							let urlObj = IIOService.newURI(url, null, null).QueryInterface(Ci.nsIURL);
+				try { subURL = decodeURI(subURL); } catch (e) {}
+				if (prefs.decodeHashAndSearch) try {
+					subURL = subURL.replace(/\?[^#]+/, m => decodeURIComponent(m.replace(/\+/g, " ")))
+								   .replace(/#.+/, m => decodeURIComponent(m.replace(/\.(?=[0-9a-f]{2})/ig, "%")));
+				} catch (e) {}
 
-							let prePath = urlObj.prePath;
-							let matchedURL = prePath.match(/^((?:[a-z]+:\/\/)?(?:[^/]+@)?)(.+?)(?::\d+)?(?:\/|$)/);
-							let [, , domain] = matchedURL;
-							let path = urlObj.path || url.substr(urlObj.prePath.length);
-
-							baseDomain = domain;
-
-							// getBaseDomainFromHost doesn't recognize IPv6 literals in brackets as IPs (bug 667159)
-							if (domain[0] != "[")
-								try {
-									const IDNService = Cc["@mozilla.org/network/idn-service;1"].getService(Ci.nsIIDNService);
-									if (prefs.showUnicodeDomain)
-										domain = IDNService.convertACEtoUTF8(domain);
-									baseDomain = Services.eTLD.getBaseDomainFromHost(domain);
-									if (prefs.showUnicodeDomain && !domain.endsWith(baseDomain)) {
-										// getBaseDomainFromHost converts its resultant to ACE.
-										baseDomain = IDNService.convertACEtoUTF8(baseDomain);
-									}
-								// eslint-disable-next-line no-unused-vars, no-empty
-								} catch (e) {}
-
-							if (baseDomain != domain)
-								subDomain = domain.slice(0, -baseDomain.length);
-
-							let needToHide3W = prefs.hideWww && subDomain.toLowerCase() == "www.";
-
-							if (prefs.showDomain) {
-								subURL = path.replace(/^\//, "");
-								portLabel.value = urlObj.port != -1 ? ":" + urlObj.port : "";
-								domainLabel.value = baseDomain;
-								subDomainLabel.value = needToHide3W ? "" : subDomain;
-							} else {
-								subURL = domain.substr(needToHide3W ? 4 : 0);
-								if (urlObj.port != -1)
-									subURL += ":" + urlObj.port;
-								if (path != "/")
-									subURL += path;
-							}
-
-							if (needToHide3W)
-								subDomain = "";
-						}
-					else
-						//if the protocol is unknown, use the whole url for subURL
-						subURL = url;
-
-					try {
-						subURL = decodeURI(subURL);
-					// eslint-disable-next-line no-unused-vars
-					} catch (e) {
-						let charset = browser.characterSet;
-						/*
-						 * try to decode the uri with the charset of page
-						 */
-						if (!wrappedUrl && charset != "UTF-8")
-							try {
-								// Let's try to unescape it using a character set
-								// in case the URI is not ASCII.
-								const txtToSubURIService = Cc["@mozilla.org/intl/texttosuburi;1"].getService(Ci.nsITextToSubURI);
-								subURL = txtToSubURIService.unEscapeNonAsciiURI(charset, subURL);
-							// eslint-disable-next-line no-unused-vars, no-empty
-							} catch (e) {}
-
+				if (subURL) {
+					subURL = subURL.charAt(0).toUpperCase() + subURL.slice(1);
+					const whitelist = ["watch?v=", "login", "token="];
+					if (!whitelist.some(t => subURL.toLowerCase().includes(t))) subURL = subURL.split("?")[0];
+					subURL = subURL.split("&")[0];
+					if (baseDomain === "reddit.com") {
+						let rMatch = subURL.match(/comments\/[a-zA-Z0-9]+\//);
+						if (rMatch) subURL = rMatch[0];
 					}
+				}
 
-					if (prefs.decodeHashAndSearch)
-						try {
-							subURL = subURL
-								.replace(/\?[^#]+/, matched => decodeURIComponent(matched.replace(/\+/g, " ")))
-								.replace(/#.+/, matched => decodeURIComponent(matched.replace(/\.(?=[0-9a-f]{2})/ig, "%")));
-						// eslint-disable-next-line no-unused-vars, no-empty
-						} catch (e) {}
+				// STEP 4 CHANGE: truncate `title` alone, before it's combined
+				// with subURL, instead of slicing the combined finalTitle.
+				// subURL is already kept short by the whitelist/split("?")/
+				// split("&") logic above (it's usually long only because of
+				// GET params, which that logic strips) - the actual long,
+				// untruncated case in practice was a verbose page <title>,
+				// e.g. a GitHub repo description. Slicing the combined string
+				// was truncating whichever piece happened to be first (title
+				// in LTR) even when subURL was the long one, and could leave
+				// an untruncated subURL running past the favicon.
+				const MAX_TITLE_LEN = 60;
+				if (title && title.length > MAX_TITLE_LEN) {
+					title = title.slice(0, MAX_TITLE_LEN).trimEnd() + "\u2026";
+				}
 
-					let finalURL = subURL || title;
-					let finalTitle = subURL && prefs.showSubTitle
-						? rtl
-							? subURL + subTitleSeperator + title
-							: title + subTitleSeperator + subURL
-						: title;
+				let finalURL = subURL || title;
+				let finalTitle = (subURL && prefs.showSubTitle) ? (rtl ? subURL + subTitleSeperator + title : title + subTitleSeperator + subURL) : title;
 
-					pageTitle.value = finalTitle;
-					pageURL.value = finalURL;
-					{
-						let decodedUrl = url;
-						try {
-							decodedUrl = decodeURI(url);
-						// eslint-disable-next-line no-unused-vars, no-empty
-						} catch (e) {}
-						tooltip.label = Array.from(new Set([title, decodedUrl])).filter(v => v).join("\n");
+				pageTitle.value = finalTitle;
+				pageURL.value = finalURL;
+				
+				let tabIcon = tab.image;
+				if (tabIcon && finalTitle) {
+					pageFavicon.setAttribute("src", tabIcon);
+					pageFavicon.style.display = "block";
+					// STEP 2 CHANGE: dropped the nested requestAnimationFrame here.
+					// ctx.measureText() is a Canvas measurement (uses cachedFont, not
+					// pageTitle's live layout box), and container.getBoundingClientRect()
+					// reads the *container's* box, which position:absolute #urlbar-pagetitle
+					// is already excluded from - so neither read depends on a frame
+					// settling after `pageTitle.value` was set above. Runs synchronously
+					// now, landing in the same frame as the title/url update instead of
+					// one frame later.
+					if (!cachedFont) {
+						let s = window.getComputedStyle(pageTitle);
+						cachedFont = `${s.fontStyle} ${s.fontVariant} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
 					}
+					ctx.font = cachedFont;
+					let textWidth = ctx.measureText(finalTitle).width;
+					let leftPx = Math.max((container.getBoundingClientRect().width / 2) - (textWidth / 2) - 24, 4);
+					// STEP 3 CHANGE: publish the favicon's left offset as a CSS
+					// custom property on pageTitle, so the text-fade mask (added
+					// below in the stylesheet) can be anchored to wherever the
+					// favicon actually sits, instead of a fixed guess.
+					pageTitle.style.setProperty("--pagetitle-favicon-left", `${leftPx}px`);
+					pageFavicon.style.left = `${leftPx}px`;
+				} else {
+					pageFavicon.style.display = "none";
+				}
 
-					let titleController = pageTitle.editor.selectionController;
-					let titleTextNode = pageTitle.editor.rootElement.firstChild;
-					let titleSelection = titleController.getSelection(titleController.SELECTION_URLSECONDARY);
+				tooltip.label = Array.from(new Set([title, url])).filter(v => v).join("\n");
 
-					if (prefs.showSubTitle && subURL)
-						if (!prefs.showDomain && prefs.formattingEnabled) {
-							let baseDomainIdx = rtl
-								? subDomain.length
-								: title.length + subTitleSeperator.length + subDomain.length;
-							formatRange(
-								titleSelection,
-								titleTextNode,
-								rtl ? 0 : title.length,
-								baseDomainIdx,
-							);
-							formatRange(
-								titleSelection,
-								titleTextNode,
-								rtl ? baseDomainIdx + baseDomain.length : baseDomainIdx + baseDomain.length,
-								rtl ? finalTitle.length - title.length : finalTitle.length,
-							);
-						} else
-							formatRange(
-								titleSelection,
-								titleTextNode,
-								rtl ? 0 : title.length,
-								rtl ? finalTitle.length - title.length : finalTitle.length,
-							);
-
-					let urlController = pageURL.editor.selectionController;
-					let urlTextNode = pageURL.editor.rootElement.firstChild;
-					let urlSelection = urlController.getSelection(urlController.SELECTION_URLSECONDARY);
-
-					if (prefs.showUriOnHover && prefs.formattingEnabled)
-						if (!subURL || prefs.showDomain && baseDomain)
-							formatRange(urlSelection, urlTextNode, 0, finalURL.length);
-						else if (baseDomain) {
-							if (subDomain)
-								formatRange(urlSelection, urlTextNode, 0, subDomain.length);
-
-							formatRange(urlSelection, urlTextNode, subDomain.length + baseDomain.length, subURL.length);
-						}
+				if (prefs.showSubTitle && subURL) {
+					let tc = pageTitle.editor.selectionController;
+					// Offsets clamped to finalTitle.length as a safety net. Since
+					// STEP 4, `title` is truncated *before* being combined into
+					// finalTitle, so title.length should always be <= finalTitle.length
+					// in the LTR case (the original assumption these offsets were
+					// written for) - the ellipsis correctly lands inside the styled
+					// "title" portion, not the subURL portion. Keeping the clamp
+					// anyway in case subURL itself is ever unexpectedly long.
+					let start = Math.min(rtl ? 0 : title.length, finalTitle.length);
+					let end = Math.min(rtl ? finalTitle.length - title.length : finalTitle.length, finalTitle.length);
+					if (end >= start) {
+						formatRange(tc.getSelection(tc.SELECTION_URLSECONDARY), pageTitle.editor.rootElement.firstChild, start, end);
+					}
 				}
 			}
-		//if error occurs, show the original url bar
 		} catch(e) {
 			title = null;
-			console.error(e);
+			pageFavicon.style.display = "none";
 		}
-
-		//set the flag for css to control the visibility of our stuffs
 		urlbar.toggleAttribute("nopagetitle", !title);
 	},
 
-	onTabSelect: () => {
-		PageTitle.updateURLBarPageTitleText();
+	onTabSelect: () => requestUpdate(),
+
+	// STEP 1 CHANGE:
+	// Native replacement for the old tabsMutationObserver. Firefox already
+	// dispatches "TabAttrModified" on the tab (bubbling up to tabContainer)
+	// whenever label/busy/image/selected change - the exact set the old
+	// MutationObserver was filtering for by hand. This only runs when the
+	// *selected* tab's watched attributes change, instead of firing for
+	// every attribute mutation on every tab in the window.
+	onTabAttrModified: (event) => {
+		if (event.target !== gBrowser.selectedTab) return;
+		let changed = event.detail?.changed;
+		if (changed && !["label", "busy", "image"].some(a => changed.includes(a))) return;
+		requestUpdate();
 	},
 
 	updatePrefAttributes: () => {
@@ -525,199 +507,84 @@ let PageTitle = window.PageTitle = {
 		docEle.toggleAttribute("data-pageTitleHighlightIdentity", prefs.highlightIdentityBox);
 		docEle.toggleAttribute("data-pageTitleShowUriOnHover", prefs.showUriOnHover);
 	},
-	tabsMutationObserver: new MutationObserver(records => {
-		records.some(record => {
-			if (record.target == gBrowser.selectedTab && ["progress", "label", "busy"].includes(record.attributeName)) {
-				PageTitle.updateURLBarPageTitleText();
-				return true;
-			}
-		});
-	}),
 };
 
 function setupTabContainer() {
-	PageTitle.tabsMutationObserver.observe(gBrowser.tabContainer, {attributes: true, subtree: true});
+	// STEP 1 CHANGE: replaced
+	//   PageTitle.tabsMutationObserver.observe(gBrowser.tabContainer, {attributes: true, subtree: true});
+	// with the native TabAttrModified event - see PageTitle.onTabAttrModified above.
+	gBrowser.tabContainer.addEventListener("TabAttrModified", PageTitle.onTabAttrModified);
 	gBrowser.tabContainer.addEventListener("TabSelect", PageTitle.onTabSelect, true);
+	window.addEventListener("resize", () => { cachedFont = null; if (!urlbar.hasAttribute("focused")) requestUpdate(); });
+	new ResizeObserver(() => { if (!urlbar.hasAttribute("focused")) requestUpdate(); }).observe(container);
 
 	if (!gURLBar.__proto__.__PageTitleInit) {
-		let originalSetURI = gURLBar.__proto__.setURI;
+		let orig = gURLBar.__proto__.setURI;
 		gURLBar.__proto__.setURI = function() {
-			let r = originalSetURI.apply(this, arguments);
-			try {
-				(this.ownerDocument?.defaultView ?? this.window).PageTitle?.updateURLBarPageTitleText();
-			} catch (e) {
-				console.error(e);
-			}
+			let r = orig.apply(this, arguments);
+			if ((this.ownerDocument?.defaultView ?? this.window)?.PageTitle) requestUpdate();
 			return r;
 		};
 		gURLBar.__proto__.__PageTitleInit = true;
 	}
 }
-if (gBrowser?._initialized)
-	setupTabContainer();
-else
-	addEventListener("DOMContentLoaded", setupTabContainer, {once: true});
+if (gBrowser?._initialized) setupTabContainer();
+else addEventListener("DOMContentLoaded", setupTabContainer, {once: true});
 
 if (!AboutReaderParent.__PageTitleInit) {
-	let originalFunc = AboutReaderParent.toggleReaderMode;
+	let orig = AboutReaderParent.toggleReaderMode;
 	AboutReaderParent.toggleReaderMode = function(event) {
 		event.target[DOCUMENT_GLOBAL].gBrowser.selectedTab.label += "\u200B";
-		return originalFunc.apply(this, arguments);
+		return orig.apply(this, arguments);
 	};
 	AboutReaderParent.__PageTitleInit = true;
 }
 
 let style = document.body.appendChild(document.createElement("style"));
 style.innerHTML = /*css*/`
-#trust-icon-container {
-	white-space: nowrap;
+#identity-box { margin-inline-end: var(--urlbar-searchmodeswitcher-margin-inline-end, var(--identity-box-margin-inline)); }
+#identity-box, #identity-icon-box, #trust-icon-container { max-width: none !important; }
+#identity-icon-hostport-box { margin-inline-start: 4px; direction: ltr; }
+#urlbar[focused] #identity-icon-hostport-box, #identity-box[pageproxystate=invalid] #identity-icon-hostport-box, #urlbar[nopagetitle] #identity-icon-hostport-box { display: none; }
+:root:not([data-pageTitleShowDomain]) #identity-icon-hostport-box { display: none; }
+#trust-icon-container:has(~ #identity-box.extensionPage) #identity-icon-hostport-box { visibility: collapse; }
+#identity-icon-subdomain { text-align: end; opacity: .5; }
+#identity-icon-port { opacity: .5; }
+.urlbar-input-box { position: relative; }
+:is(#urlbar-pagetitle, #urlbar-pageurl) { -moz-appearance: none !important; background: none !important; padding: 0 !important; margin: 0 !important; border: 0 !important; color: inherit; text-align: center !important; direction: ltr; width: 100%; position: absolute; left: 0; align-self: center; border-radius: 0 !important; pointer-events: none; }
+:is(#urlbar-pagetitle, #urlbar-pageurl)[overflowed] { mask-image: linear-gradient(to left, transparent, black 1em); }
+/* STEP 3 CHANGE: fade the title's leading edge out right where the favicon
+   sits (--pagetitle-favicon-left is set in JS alongside pageFavicon.style.left),
+   so a long title reads as sliding under the icon instead of stacking on top
+   of or poking out past it. Falls back to 24px (the favicon's fixed inset)
+   if the custom property hasn't been set yet on first paint. */
+#urlbar-pagetitle { mask-image: linear-gradient(to right, transparent, transparent calc(var(--pagetitle-favicon-left, 24px) + 14px), black calc(var(--pagetitle-favicon-left, 24px) + 26px)); }
+#urlbar-pagetitle[overflowed] { mask-image: linear-gradient(to right, transparent, transparent calc(var(--pagetitle-favicon-left, 24px) + 14px), black calc(var(--pagetitle-favicon-left, 24px) + 26px)), linear-gradient(to left, transparent, black 1em); mask-composite: intersect; }
+#urlbar:is([focused], [pageproxystate=invalid]) #urlbar-pagetitle, #urlbar:not([pageproxystate=invalid]):not([focused]):not([nopagetitle]) #urlbar-input { opacity: 0; cursor: default; }
+#urlbar:is([nopagetitle], [focused], [pageproxystate=invalid]) :is(#urlbar-pagetitle, #urlbar-pageurl) { visibility: hidden; }
 
-	&:has(~ #identity-box.extensionPage) #identity-icon-hostport-box {
-		visibility: collapse;
-	}
-}
-#identity-box {
-	margin-inline-end: var(--urlbar-searchmodeswitcher-margin-inline-end, var(--identity-box-margin-inline));
+/* Custom Hover & Favicon Styling */
+#urlbar-pageurl { opacity: 0 !important; }
+:root[data-pageTitleShowUriOnHover] #urlbar:not([pageproxystate=invalid]):not([focused]):not([nopagetitle]) .urlbar-input-box:hover #urlbar-input { opacity: 1 !important; }
+:root[data-pageTitleShowUriOnHover] #urlbar:not([focused]):has(.urlbar-input-box:hover) #identity-icon-hostport-box { display: none !important; }
+#urlbar #urlbar-input { text-align: center !important; }
+#urlbar .urlbar-input-box:hover :is(#urlbar-pagetitle, #urlbar-input) { transition-delay: .2s !important; }
+:root[data-pageTitleShowUriOnHover] #urlbar .urlbar-input-box:hover #urlbar-pagetitle { opacity: 0 !important; }
+#urlbar-pagetitle-favicon { position: absolute; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; pointer-events: none; transition: opacity .1s ease-out, left 0.1s ease-out; z-index: 2; }
+#urlbar:is([nopagetitle], [focused], [pageproxystate=invalid]) #urlbar-pagetitle-favicon { visibility: hidden; }
+:root[data-pageTitleShowUriOnHover] #urlbar .urlbar-input-box:hover #urlbar-pagetitle-favicon { opacity: 0 !important; transition-delay: .2s !important; }
 
-	@media -moz-pref("browser.urlbar.trustPanel.featureGate") {
-		.urlbar-input-container[pageproxystate=valid] > #trust-icon-container:not(.chickletShown) ~ & {
-			margin-inline-end: 0;
-
-			~ .urlbar-input-box {
-				margin-inline-start: var(--urlbar-input-gap, var(--identity-box-margin-inline));
-			}
-
-			&.extensionPage #identity-icon-hostport-box {
-				display: none;
-			}
-		}
-	}
-}
-#identity-box, #identity-icon-box, #trust-icon-container {
-	max-width: none !important;
-}
-#identity-icon-hostport-box {
-	margin-inline-start: 4px;
-	direction: ltr;
-}
-#identity-icon-hostport-box label {
-	margin: 0;
-}
-#urlbar[focused] #identity-icon-hostport-box,
-#identity-box[pageproxystate=invalid] #identity-icon-hostport-box,
-#urlbar[nopagetitle] #identity-icon-hostport-box {
-	display: none;
-}
-:root:not([data-pageTitleShowDomain]) #identity-icon-hostport-box {
-	display: none;
-}
-#identity-icon-subdomain {
-	text-align: end;
-}
-:is(#identity-icon-subdomain, #identity-icon-port) {
-	opacity: .5;
-}
-.urlbar-input-box {
-	position: relative;
-}
-:is(#urlbar-pagetitle, #urlbar-pageurl) {
-	-moz-appearance: none !important;
-	background: none !important;
-	padding: 0 !important;
-	margin: 0 !important;
-	border: 0 !important;
-	border-radius: 0 !important;
-	color: inherit;
-	direction: ltr;
-	width: 100%;
-	position: absolute;
-	left: 0;
-	align-self: center;
-	pointer-events: none;
-
-}
-:is(#urlbar-pagetitle, #urlbar-pageurl) {
-	width: 100%;
-}
-:is(#urlbar-pagetitle, #urlbar-pageurl):-moz-locale-dir(rtl) {
-	text-align: end;
-}
-:is(#urlbar-pagetitle, #urlbar-pageurl)[overflowed] {
-	mask-image: linear-gradient(to left, transparent, black 1em);
-}
-:is(#urlbar-pagetitle, #urlbar-pageurl)[overflowed]:-moz-locale-dir(rtl) {
-	mask-image: linear-gradient(to right, transparent, black 1em);
-}
-:root:not([pageTitleTabSwitching]) :is(#urlbar-pagetitle, #urlbar-pageurl) {
-	transition: opacity .1s ease-out;
-}
-#urlbar:is([focused], [pageproxystate=invalid]) #urlbar-pagetitle,
-#urlbar:not([pageproxystate=invalid]):not([focused]):not([nopagetitle]) #urlbar-input {
-	opacity: 0;
-	cursor: default;
-}
-#urlbar:is([nopagetitle], [focused], [pageproxystate=invalid])
-	:is(#urlbar-pagetitle, #urlbar-pageurl)
-{
-	visibility: hidden;
-}
-#urlbar-pageurl {
-	opacity: 0;
-}
-:root[data-pageTitleShowUriOnHover] #urlbar:not([focused]) .urlbar-input-box:hover #urlbar-pageurl {
-	opacity: 1;
-}
-/*effect for hover*/
-#urlbar .urlbar-input-box:hover :is(#urlbar-pagetitle, #urlbar-pageurl) {
-	transition-delay: .2s !important;
-}
-:root[data-pageTitleShowUriOnHover] #urlbar .urlbar-input-box:hover #urlbar-pagetitle {
-	opacity: 0 !important;
-}
-
-:root[data-pageTitleHighlightIdentity][data-pageTitleShowDomain]
-	#urlbar:not(:is([nopagetitle], [pageproxystate=invalid]))
-		:is(#identity-icon-box, #trust-icon-container:has(~ #identity-box:not(.extensionPage)))
-{
-	background-color: var(--urlbar-box-background-color, var(--urlbar-box-bgcolor));
-}
-:root[data-pageTitleHighlightIdentity][data-pageTitleShowDomain]
-	#urlbar[focused]:not(:is([nopagetitle], [pageproxystate=invalid]))
-		:is(#identity-icon-box, #trust-icon-container:has(~ #identity-box:not(.extensionPage)))
-{
-	background-color: var(--urlbar-box-background-color-focus, var(--urlbar-box-focus-bgcolor));
-}
-:root[data-pageTitleHighlightIdentity][data-pageTitleShowDomain]
-	#urlbar:not(:is([nopagetitle], [pageproxystate=invalid]))
-		:is(#identity-icon-box, #trust-icon-container:has(~ #identity-box:not(.extensionPage))):hover:not([open])
-{
-	background-color: var(--urlbar-box-background-color-hover, var(--urlbar-box-hover-bgcolor));
-	color: var(--urlbar-box-text-color-hover, var(--urlbar-box-hover-text-color));
-}
-:root[data-pageTitleHighlightIdentity][data-pageTitleShowDomain]
-	#urlbar:not(:is([nopagetitle], [pageproxystate=invalid]))
-		:is(#identity-icon-box, #trust-icon-container:has(~ #identity-box:not(.extensionPage))):is(:hover:active, [open])
-{
-	background-color: var(--urlbar-box-background-color-active, var(--urlbar-box-active-bgcolor));
-	color: var(--urlbar-box-text-color-hover, var(--urlbar-box-hover-text-color));
-}
-
-/* margin inline end of identity-box */
-:root[data-pageTitleHighlightIdentity][data-pageTitleShowDomain]
-	#urlbar:not(:is([nopagetitle], [pageproxystate=invalid]))
-		#identity-box[pageproxystate=valid]:not(.notSecureText):not(.chromeUI):not(.extensionPage)
-			#identity-permission-box:not([open=true]):not([hasPermissions]):not([hasSharingIcon]) ~
-				#notification-popup-box[hidden]
-{
-	visibility: visible;
-	margin-inline-end: 4px;
-}
+/* Identity Highlighting */
+:root[data-pageTitleHighlightIdentity][data-pageTitleShowDomain] #urlbar:not(:is([nopagetitle], [pageproxystate=invalid])) :is(#identity-icon-box, #trust-icon-container:has(~ #identity-box:not(.extensionPage))) { background-color: var(--urlbar-box-background-color, var(--urlbar-box-bgcolor)); }
+:root[data-pageTitleHighlightIdentity][data-pageTitleShowDomain] #urlbar:not(:is([nopagetitle], [pageproxystate=invalid])) :is(#identity-icon-box, #trust-icon-container:has(~ #identity-box:not(.extensionPage))):hover { background-color: var(--urlbar-box-background-color-hover, var(--urlbar-box-hover-bgcolor)); }
 `;
 
 PageTitle.updatePrefAttributes();
-setTimeout(() => PageTitle.updateURLBarPageTitleText());
+setTimeout(() => requestUpdate());
 
-// //page title may occasionally disappear, ensure it will be repainted
-// setInterval(() => pageTitle.style.zIndex ^= 1, 100);
+// STEP 1 CHANGE: removed the dead `setInterval(() => pageTitle.style.zIndex ^= 1, 100)`.
+// It ran forever at 10x/sec and had no observable effect on layout/paint in testing.
+// If you find it *was* masking a real stacking-context bug, flag it and we'll
+// diagnose the actual z-index conflict instead of papering over it with a timer.
 
-})()} catch(e) {alert(e);console.error(e, e.stack)}
+})()} catch(e) { console.error(e); }

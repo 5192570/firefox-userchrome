@@ -1,0 +1,56 @@
+# firefox-userchrome
+
+Userchrome.js scripts for Firefox, modified for my own use. Each script credits and links its original. Please report problems with these versions here, not to the original authors.
+
+You need a userChrome.js loader. Put the script in the folder your loader reads (usually `chrome` in the profile folder), then restart Firefox.
+
+| Script | Based on |
+| --- | --- |
+| [Page Title in URL Bar](#page-title-in-url-bar) | [Merci chao's script](https://github.com/Merci-chao/userChrome.js#page-title-in-url-bar), version 2026-12-09 |
+
+## Page Title in URL Bar
+
+Shows the page title in the address bar. The original is by **Merci chao**; get it from [their repository](https://github.com/Merci-chao/userChrome.js) if you want the unmodified version.
+
+📥 [Download](https://github.com/5192570/firefox-userchrome/raw/refs/heads/main/PageTitle@Merci.chao.uc.js) (right-click and save as). It replaces the original: the two cannot run together.
+
+What is different:
+
+- The title is centered, with the page's favicon beside it.
+- Titles longer than 60 characters are shortened.
+- The path after the title is shorter: most of the part after `?` is left out, and Reddit links are cut to the post id.
+- Hovering shows Firefox's own address text, centered.
+- The title updates only when the selected tab changes, not on every tab's changes.
+- Updates come from this repository, not from the original.
+
+### Settings
+
+Open `about:config` and search for `extensions.PageTitle@Private.`. Changes apply to new windows.
+
+| Name | What it does |
+| --- | --- |
+| `checkUpdate` | Look for new versions in this repository. `0` turns it off, `1` turns it on. Firefox then stores the time of the last check here. |
+| `checkUpdateAutoApply` | `1` asks first, `2` updates and tells you, `3` updates silently. |
+| `checkUpdateFrequency` | Days between checks, at least `1`. |
+| `decodeHashAndSearch` | Decode the parts after `?` and `#`. |
+| `hideWww` | Hide `www`. |
+| `highlightIdentityBox` | Add a background behind the domain. |
+| `showDomain` | Show the domain at the start of the address bar. |
+| `showSubTitle` | Show the path after the title. |
+| `showUnicodeDomain` | Show Unicode characters in domains. |
+| `showUriOnHover` | Show the address while hovering. |
+
+### Changelog: Page Title in URL Bar
+
+**Version 2026-12-23**
+- First version here, based on upstream 2026-12-09. Tested with Firefox 161.
+- The title no longer fades out at the start on pages without a favicon.
+
+## Branches
+
+- `main`: the modified scripts.
+- `upstream`: unmodified copies of the originals, one commit per version, each linking to its source commit. New versions go there first, then get merged into `main`.
+
+## License
+
+[Mozilla Public License 2.0](LICENSE), the same as the original.

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name           Page Title in URL Bar (Modified)
 // @description    Show page title in URL Bar.
-// @version        2026-12-23-1
+// @version        2026-12-23-2
 // @author         Merci chao (Modified)
 // @homepageURL    https://github.com/5192570/firefox-userchrome#page-title-in-url-bar
 // @changelogURL   https://github.com/5192570/firefox-userchrome#changelog-page-title-in-url-bar
@@ -240,6 +240,88 @@ let insertPoint = urlbarInput.nextSibling;
 const canvas = document.createElement("canvas");
 const ctx = canvas.getContext("2d");
 let cachedFont = null;
+const measure = text => ctx.measureText(text).width;
+
+/*
+ * Shorten a title to a width: after the last whole word that fits, then "…".
+ * After a complete sentence there is no "…". A "." that may belong to the word
+ * ("Dr.", "Vol. 3.") is not a good place to stop, so the cut goes before that
+ * word. If all this would leave more than half of the room empty, cut anywhere.
+ */
+const TITLE_MAX_LENGTH = 60;
+// Not left hanging before the "…".
+const LOOSE_CHARS = " -–—|·•:,;.…/&+([{<«“‘\"'、。・：｜（「،؛";
+const SENTENCE_ENDS = "!?。！？؟۔।";
+const CLOSERS = ")]}\"'”’»」』）";
+const OPENERS = "([{\"'“‘«¿¡";
+// Other words of up to 3 letters are taken for abbreviations when a "." follows.
+const SHORT_WORDS = new Set(`it me us you him her he she we i go up so do be is am are was has had
+	did can not now new old out off in on at by to of as if too all any one
+	two ten way day man men end yes try see say get got let put run ran set win
+	won bad big hot own few why how who its ago far fun job lot sun war car dog
+	cat eat ate buy pay die kid boy god air age sky sea sad mad red ok bed bug
+	ini itu aku dia kau ada apa ya mau`.split(/\s+/));
+const LONG_ABBREVIATIONS = new Set("prof capt approx dept feat corp bros blvd figs vols sept messrs".split(" "));
+const graphemes = new Intl.Segmenter();
+
+/* Does the "." after this word belong to it? "Dr.", "U.S.", "3.", "v1.2." */
+function isAbbreviation(word) {
+	let lower = word.toLowerCase();
+	if (SHORT_WORDS.has(lower)) return false;
+	return LONG_ABBREVIATIONS.has(lower) || /^[v#]?[\d.,]*$/.test(word) ||
+		word.split(".").every(part => [...part].length <= 3);
+}
+
+/* "sentence", "short" (ends with an abbreviation or a number) or "cut" */
+function getEndKind(text) {
+	while (text && CLOSERS.includes(text.at(-1))) text = text.slice(0, -1);
+	if (text.length < 2) return "cut";
+	if (SENTENCE_ENDS.includes(text.at(-1))) return "sentence";
+	if (!text.endsWith(".")) return "cut";
+	text = text.slice(0, -1);
+	if (text.endsWith(".")) return text.length > 2 ? "sentence" : "cut"; // the title's own "..."
+	if (CLOSERS.includes(text.at(-1))) return "sentence";
+	let word = text.slice(text.lastIndexOf(" ") + 1);
+	while (word && OPENERS.includes(word[0])) word = word.slice(1);
+	if (!word) return "cut";
+	return isAbbreviation(word) ? "short" : "sentence";
+}
+
+function cleanEnd(text) {
+	let kind = "cut";
+	while (text) {
+		let current = getEndKind(text);
+		if (current != "cut") kind = current;
+		if (current == "sentence" || !LOOSE_CHARS.includes(text.at(-1))) break;
+		text = text.slice(0, -1);
+	}
+	return {text, kind};
+}
+
+function cutAnywhere(text, room) {
+	if (measure(text) <= room) return text;
+	let shown = "";
+	for (let {segment} of graphemes.segment(text)) {
+		if (measure(shown + segment + "…") > room) break;
+		shown += segment;
+	}
+	return shown.trimEnd() + "…";
+}
+
+function cutTitle(title, room) {
+	if (measure(title) <= room) return title;
+	let best, last;
+	for (let i = title.indexOf(" "); i >= 0; i = title.indexOf(" ", i + 1)) {
+		let {text, kind} = cleanEnd(title.slice(0, i));
+		if (measure(text) > room) break;
+		let shown = kind == "sentence" ? text : text + "…";
+		let width = measure(shown);
+		if (width > room) continue; // a sentence a little further on needs no "…" and may still fit
+		last = {shown, width};
+		if (kind != "short") best = last;
+	}
+	return [best, last].find(cut => cut?.width >= room / 2)?.shown ?? cutAnywhere(title, room);
+}
 
 /* title and url */
 let pageTitle = createHTML("input", container, {
@@ -411,28 +493,37 @@ let PageTitle = window.PageTitle = {
 					}
 				}
 
-				// STEP 4 CHANGE: truncate `title` alone, before it's combined
-				// with subURL, instead of slicing the combined finalTitle.
-				// subURL is already kept short by the whitelist/split("?")/
-				// split("&") logic above (it's usually long only because of
-				// GET params, which that logic strips) - the actual long,
-				// untruncated case in practice was a verbose page <title>,
-				// e.g. a GitHub repo description. Slicing the combined string
-				// was truncating whichever piece happened to be first (title
-				// in LTR) even when subURL was the long one, and could leave
-				// an untruncated subURL running past the favicon.
-				const MAX_TITLE_LEN = 60;
-				if (title && title.length > MAX_TITLE_LEN) {
-					title = title.slice(0, MAX_TITLE_LEN).trimEnd() + "\u2026";
+				let tabIcon = tab.image;
+				if (!cachedFont) {
+					let s = window.getComputedStyle(pageTitle);
+					cachedFont = `${s.fontStyle} ${s.fontVariant} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+				}
+				ctx.font = cachedFont;
+				let barWidth = container.getBoundingClientRect().width;
+
+				// Fit title and path into the bar. The text is centered, so the
+				// favicon's space (4 + 24px) is needed on both sides. The title gets
+				// what the path leaves free, but at least half. `title` itself stays
+				// whole for the tooltip.
+				let shownTitle = title;
+				let shownPath = subURL;
+				let room = barWidth - (tabIcon ? 56 : 0) - 2;
+				let hasPath = subURL && prefs.showSubTitle && room >= 120; // too narrow for both: title only
+				if (title) {
+					let titleRoom = hasPath ? Math.max(room - measure(subTitleSeperator + subURL), room / 2) : room;
+					if (title.length > TITLE_MAX_LENGTH)
+						titleRoom = Math.min(titleRoom, measure(title.slice(0, TITLE_MAX_LENGTH)));
+					shownTitle = cutTitle(title, titleRoom);
+					if (hasPath)
+						shownPath = cutAnywhere(subURL, room - measure(shownTitle + subTitleSeperator));
 				}
 
 				let finalURL = subURL || title;
-				let finalTitle = (subURL && prefs.showSubTitle) ? (rtl ? subURL + subTitleSeperator + title : title + subTitleSeperator + subURL) : title;
+				let finalTitle = hasPath ? (rtl ? shownPath + subTitleSeperator + shownTitle : shownTitle + subTitleSeperator + shownPath) : shownTitle;
 
 				pageTitle.value = finalTitle;
 				pageURL.value = finalURL;
 				
-				let tabIcon = tab.image;
 				if (tabIcon && finalTitle) {
 					pageFavicon.setAttribute("src", tabIcon);
 					pageFavicon.style.display = "block";
@@ -444,13 +535,8 @@ let PageTitle = window.PageTitle = {
 					// settling after `pageTitle.value` was set above. Runs synchronously
 					// now, landing in the same frame as the title/url update instead of
 					// one frame later.
-					if (!cachedFont) {
-						let s = window.getComputedStyle(pageTitle);
-						cachedFont = `${s.fontStyle} ${s.fontVariant} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
-					}
-					ctx.font = cachedFont;
-					let textWidth = ctx.measureText(finalTitle).width;
-					let leftPx = Math.max((container.getBoundingClientRect().width / 2) - (textWidth / 2) - 24, 4);
+					let textWidth = measure(finalTitle);
+					let leftPx = Math.max((barWidth / 2) - (textWidth / 2) - 24, 4);
 					// STEP 3 CHANGE: publish the favicon's left offset as a CSS
 					// custom property on pageTitle, so the text-fade mask (added
 					// below in the stylesheet) can be anchored to wherever the
@@ -465,17 +551,11 @@ let PageTitle = window.PageTitle = {
 
 				tooltip.label = Array.from(new Set([title, url])).filter(v => v).join("\n");
 
-				if (prefs.showSubTitle && subURL) {
+				if (hasPath) {
 					let tc = pageTitle.editor.selectionController;
-					// Offsets clamped to finalTitle.length as a safety net. Since
-					// STEP 4, `title` is truncated *before* being combined into
-					// finalTitle, so title.length should always be <= finalTitle.length
-					// in the LTR case (the original assumption these offsets were
-					// written for) - the ellipsis correctly lands inside the styled
-					// "title" portion, not the subURL portion. Keeping the clamp
-					// anyway in case subURL itself is ever unexpectedly long.
-					let start = Math.min(rtl ? 0 : title.length, finalTitle.length);
-					let end = Math.min(rtl ? finalTitle.length - title.length : finalTitle.length, finalTitle.length);
+					// The path is styled as secondary: everything but the shown title.
+					let start = Math.min(rtl ? 0 : shownTitle.length, finalTitle.length);
+					let end = Math.min(rtl ? finalTitle.length - shownTitle.length : finalTitle.length, finalTitle.length);
 					if (end >= start) {
 						formatRange(tc.getSelection(tc.SELECTION_URLSECONDARY), pageTitle.editor.rootElement.firstChild, start, end);
 					}

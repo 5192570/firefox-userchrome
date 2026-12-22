@@ -17,7 +17,8 @@ Shows the page title in the address bar. The original is by **Merci chao**; get 
 What is different:
 
 - The title is centered, with the page's favicon beside it.
-- Titles longer than 60 characters are shortened.
+- Long titles are cut between words, or after a complete sentence, to fit the address bar (at most about 60 characters).
+- A long path is shortened too, so that it never pushes the title under the favicon.
 - The path after the title is shorter: most of the part after `?` is left out, and Reddit links are cut to the post id.
 - Hovering shows Firefox's own address text, centered.
 - The title updates only when the selected tab changes, not on every tab's changes.
@@ -41,6 +42,10 @@ Open `about:config` and search for `extensions.PageTitle@Private.`. Changes appl
 | `showUriOnHover` | Show the address while hovering. |
 
 ### Changelog: Page Title in URL Bar
+
+**Version 2026-12-23-2**
+- Long titles are cut after a whole word instead of in the middle of one. After a complete sentence there is no "…".
+- The cut follows the real width of the address bar and leaves space for the favicon and the path. A path that is too long is shortened as well, and left out when the bar is very narrow.
 
 **Version 2026-12-23-1**
 - Renamed from "(Private)" to "(Modified)". Settings keep their prefix.

@@ -3,10 +3,10 @@
 // @description    Show page title in URL Bar.
 // @version        2026-12-09
 // @author         Merci chao
-// @homepageURL    https://github.com/Merci-chao/userChrome.js#page-title-in-url-bar
-// @changelogURL   https://github.com/Merci-chao/userChrome.js#changelog-2
-// @supportURL     https://github.com/Merci-chao/userChrome.js/discussions/new/choose
-// @updateURL      https://github.com/Merci-chao/userChrome.js/raw/refs/heads/main/PageTitle@Merci.chao.uc.js
+// @homepageURL    https://github.com/5192570/firefox-userchrome#page-title-in-url-bar
+// @changelogURL   https://github.com/5192570/firefox-userchrome#changelog-page-title-in-url-bar
+// @supportURL     https://github.com/5192570/firefox-userchrome/issues/new
+// @updateURL      https://github.com/5192570/firefox-userchrome/raw/refs/heads/main/PageTitle@Merci.chao.uc.js
 // ==/UserScript==
 
 /* global
@@ -47,7 +47,6 @@ let prefBranchStr = "extensions.PageTitle@Merci.chao.";
 	prefs = getPrefs(Services.prefs.getBranch(prefBranchStr), defPrefs);
 }
 
-const SCRIPT_ID = 2;
 if (prefs.checkUpdate && (Date.now() / 1000 - prefs.checkUpdate) / 60 / 60 / 24 >= Math.max(prefs.checkUpdateFrequency, 1)) {
 	Services.prefs.setIntPref(prefBranchStr + "checkUpdate", Date.now() / 1000);
 	(async () => {
@@ -56,7 +55,7 @@ if (prefs.checkUpdate && (Date.now() / 1000 - prefs.checkUpdate) / 60 / 60 / 24 
 		let localFileURI = new Error().stack.match(/(?<=@).+?(?=:\d+:\d+$)/m)[0];
 		let localScript = await (await fetch(localFileURI)).text();
 		let updateURL = localScript.match(/^\/\/\s*@updateURL\s+(.+?)\s*$/mi)[1];
-		let homeURL = "https://github.com/Merci-chao/userChrome.js";
+		let homeURL = "https://github.com/5192570/firefox-userchrome";
 		let remoteScript = (await (await fetch(updateURL)).text()).trim();
 		let local = getVer(localScript);
 		let remote = getVer(remoteScript);
@@ -79,7 +78,7 @@ if (prefs.checkUpdate && (Date.now() / 1000 - prefs.checkUpdate) / 60 / 60 / 24 
 				finishedKey: "D",
 				later: "Remind Tomorrow",
 				laterKey: "R",
-				link: "#changelog-" + SCRIPT_ID,
+				link: "#changelog-page-title-in-url-bar",
 				done: `${SCRIPT_NAME} has been updated to version ${remote}. You may restart Firefox to apply.`,
 				error: `Failed to apply the update of ${SCRIPT_NAME} version ${remote}. Please ensure the file is not read-only or locked by another program:`,
 			},
@@ -90,7 +89,6 @@ if (prefs.checkUpdate && (Date.now() / 1000 - prefs.checkUpdate) / 60 / 60 / 24 
 				changelog: "変更履歴",
 				finished: "完了",
 				later: "明日再通知する",
-				link: "/blob/main/README.jp.md#変更履歴-" + SCRIPT_ID,
 				done: `${SCRIPT_NAME} ${remote} に更新しました。Firefox を再起動すると変更が適用になります。`,
 				error: `${SCRIPT_NAME} バージョン ${remote} の更新処理に失敗しました。ファイルが読み取り専用でないこと、または他のプログラムによってロックされていないことを確認してください：`,
 			},

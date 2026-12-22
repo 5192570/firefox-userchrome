@@ -459,6 +459,8 @@ let PageTitle = window.PageTitle = {
 					pageFavicon.style.left = `${leftPx}px`;
 				} else {
 					pageFavicon.style.display = "none";
+					// No favicon: move the fade out of view, so the start of the title stays readable.
+					pageTitle.style.setProperty("--pagetitle-favicon-left", "-26px");
 				}
 
 				tooltip.label = Array.from(new Set([title, url])).filter(v => v).join("\n");

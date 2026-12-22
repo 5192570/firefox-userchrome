@@ -7,6 +7,7 @@ You need a userChrome.js loader. Put the script in the folder your loader reads 
 | Script | Based on |
 | --- | --- |
 | [Page Title in URL Bar](#page-title-in-url-bar) | [Merci chao's script](https://github.com/Merci-chao/userChrome.js#page-title-in-url-bar), version 2026-12-09 |
+| [Force Hide Vertical Tabs Scrollbar](#force-hide-vertical-tabs-scrollbar) | My own |
 
 ## Page Title in URL Bar
 
@@ -54,6 +55,17 @@ Open `about:config` and search for `extensions.PageTitle@Private.`. Changes appl
 - First version here, based on upstream 2026-12-09. Tested with Firefox 161.
 - The title no longer fades out at the start on pages without a favicon.
 
+## Force Hide Vertical Tabs Scrollbar
+
+Hides the scrollbars of the vertical tab list and of the pinned tabs above it. Both still scroll with the mouse wheel or touchpad.
+
+📥 [Download](https://github.com/5192570/firefox-userchrome/raw/refs/heads/main/ForceHideTabScrollbar.uc.js) (right-click and save as). There are no settings, and it does not check for updates.
+
+### Changelog: Force Hide Vertical Tabs Scrollbar
+
+**Version 2026-12-23**
+- First version here. Tested with Firefox 161.
+
 ## Branches
 
 - `main`: the scripts I created or modified.
@@ -61,4 +73,4 @@ Open `about:config` and search for `extensions.PageTitle@Private.`. Changes appl
 
 ## License
 
-[Mozilla Public License 2.0](LICENSE), the same as the original.
+[Mozilla Public License 2.0](LICENSE), for all scripts here. It is also the license of the Page Title original.

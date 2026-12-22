@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name           Page Title in URL Bar (Private)
+// @name           Page Title in URL Bar (Modified)
 // @description    Show page title in URL Bar.
-// @version        2026-12-23
+// @version        2026-12-23-1
 // @author         Merci chao (Modified)
 // @homepageURL    https://github.com/5192570/firefox-userchrome#page-title-in-url-bar
 // @changelogURL   https://github.com/5192570/firefox-userchrome#changelog-page-title-in-url-bar
@@ -24,7 +24,7 @@
 */
 if (document.documentElement.matches(`[windowtype="navigator:browser"]`))
 try {(()=>{
-const SCRIPT_NAME = "Page Title in URL Bar (Private)";
+const SCRIPT_NAME = "Page Title in URL Bar (Modified)";
 const SCRIPT_FILE_NAME = "PageTitle@Merci.chao.uc.js";
 
 const DOCUMENT_GLOBAL = "documentGlobal" in document

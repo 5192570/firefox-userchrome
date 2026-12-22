@@ -42,6 +42,9 @@ Open `about:config` and search for `extensions.PageTitle@Private.`. Changes appl
 
 ### Changelog: Page Title in URL Bar
 
+**Version 2026-12-23-1**
+- Renamed from "(Private)" to "(Modified)". Settings keep their prefix.
+
 **Version 2026-12-23**
 - First version here, based on upstream 2026-12-09. Tested with Firefox 161.
 - The title no longer fades out at the start on pages without a favicon.

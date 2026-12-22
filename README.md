@@ -1,6 +1,6 @@
 # firefox-userchrome
 
-Userchrome.js scripts for Firefox, modified for my own use. Each script credits and links its original. Please report problems with these versions here, not to the original authors.
+Userchrome.js scripts for Firefox that I created or modified for my own use. Each modified script credits and links its original. Please report problems with these versions here, not to the original authors.
 
 You need a userChrome.js loader. Put the script in the folder your loader reads (usually `chrome` in the profile folder), then restart Firefox.
 
@@ -56,7 +56,7 @@ Open `about:config` and search for `extensions.PageTitle@Private.`. Changes appl
 
 ## Branches
 
-- `main`: the modified scripts.
+- `main`: the scripts I created or modified.
 - `upstream`: unmodified copies of the originals, one commit per version, each linking to its source commit. New versions go there first, then get merged into `main`.
 
 ## License
